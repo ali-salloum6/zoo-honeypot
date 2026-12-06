@@ -1,0 +1,10 @@
+#!/usr/bin/python3 -I
+# Entry point for the zoo pipeline. -I keeps Python from picking up modules from the
+# current folder or from environment variables.
+import sys
+
+sys.path.insert(0, "/opt/zoo/lib")
+
+from zoo.cli import main
+
+sys.exit(main())

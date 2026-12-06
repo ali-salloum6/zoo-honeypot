@@ -1,0 +1,19 @@
+# Settings for the zoo's nightly job. Lines are KEY = VALUE; anything left out uses the
+# default shown. Changes take effect at the next run (systemctl start zoo@nightly).
+
+# Which Claude model writes the field notes.
+model = claude-opus-5-5
+
+# The most one narrator run may spend, in US dollars. A normal night costs a few cents.
+max_usd = 1.00
+
+# Name shown at the top of the page.
+site_name = The Zoo
+
+# "no" asks search engines to leave the page out. To be listed, set this to "yes" and also
+# remove the X-Robots-Tag line from the zoo block in /etc/caddy/Caddyfile.
+indexable = no
+
+# "no" drops the Oddities section, the one place where a password tried by only one or two
+# addresses can appear on the page.
+odd_passwords = yes

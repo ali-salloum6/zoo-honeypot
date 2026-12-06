@@ -1,0 +1,13 @@
+# Starts the zoo's nightly job shortly after midnight UTC, once the honeypot has finished
+# with the previous day's log. Next run: systemctl list-timers zoo-nightly
+[Unit]
+Description=Nightly field notes for the zoo honeypot
+
+[Timer]
+OnCalendar=*-*-* 00:20:00 UTC
+# If the server was off at that time, run once after it comes back.
+Persistent=true
+Unit=zoo@nightly.service
+
+[Install]
+WantedBy=timers.target

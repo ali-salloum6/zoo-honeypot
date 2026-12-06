@@ -1,0 +1,112 @@
+#!/bin/sh
+# Give the narrator (the nightly Claude call) its sign-in token, and test it. Run as root:
+#
+#   /opt/zoo/bin/zoo-set-token           make a token with your Claude account, then store it
+#   /opt/zoo/bin/zoo-set-token --paste   store a token or Console API key you already have
+#
+# Making one runs Claude Code's `setup-token`. It shows a link to open in any browser; after
+# you sign in, the page gives you a code to paste back. It then shows a token that starts with
+# sk-ant-oat, is valid for a year and uses your Claude plan. Copy it and paste it at the prompt
+# that follows. An API key from the Claude Console (sk-ant-api..., billed per use) also works,
+# with --paste.
+#
+# The token goes into /etc/zoo/narrator.env (readable by root only) and is kept only if one
+# tiny test question succeeds; otherwise the previous file is put back.
+set -u
+
+FILE=/etc/zoo/narrator.env
+CLI=/opt/zoo/bin/claude
+
+[ "$(id -u)" = 0 ] || { echo "Run this as root." >&2; exit 1; }
+case "${1:-}" in
+    "") make=yes ;;
+    --paste) make=no ;;
+    *) echo "Usage: $0 [--paste]" >&2; exit 2 ;;
+esac
+
+home="" tmp="" backup="" wrote=no keep=no
+cleanup() {
+    stty echo 2>/dev/null
+    [ -n "$home" ] && rm -rf "$home"
+    [ -n "$tmp" ] && rm -f "$tmp"
+    if [ "$wrote" = yes ] && [ "$keep" = no ]; then
+        # Not tested successfully: put the previous file back.
+        if [ -n "$backup" ]; then mv -f "$backup" "$FILE"; else rm -f "$FILE"; fi
+    elif [ -n "$backup" ]; then
+        rm -f "$backup"
+    fi
+}
+trap cleanup EXIT
+trap 'printf "\n"; echo "Stopped; nothing changed." >&2; exit 130' INT TERM HUP
+
+if [ "$make" = yes ]; then
+    # A throwaway home and a clean environment keep this apart from any Claude login this
+    # server already has, and from settings meant for other Claude sessions.
+    home=$(mktemp -d)
+    env -i HOME="$home" PATH=/usr/bin:/bin TERM="${TERM:-xterm-256color}" LANG=C.UTF-8 \
+        DISABLE_AUTOUPDATER=1 "$CLI" setup-token
+    status=$?
+    rm -rf "$home"; home=""
+    if [ "$status" -ne 0 ]; then
+        echo "Making the token did not finish; nothing changed." >&2
+        exit 1
+    fi
+    printf '\nCopy the token shown above (it starts with sk-ant-oat), paste it here, then press\nEnter twice. Nothing is shown while you paste.\n> '
+else
+    printf 'Paste the token or API key, then press Enter twice. Nothing is shown while you paste.\n> '
+fi
+
+# Read until an empty line. The token may arrive in pieces: a narrow terminal breaks it
+# across lines, and copying keeps those breaks (and any indentation), so all of that goes.
+stty -echo 2>/dev/null
+token=""
+while IFS= read -r line; do
+    line=$(printf '%s' "$line" | tr -d '[:space:]')
+    if [ -n "$line" ]; then
+        token="$token$line"
+    elif [ -n "$token" ]; then
+        break
+    fi
+done
+stty echo 2>/dev/null
+printf '\n'
+
+bad() { echo "$1 Nothing changed." >&2; exit 1; }
+[ -n "$token" ] || bad "Nothing was pasted."
+case "$token" in
+    sk-ant-*) ;;
+    *) bad "That is not a Claude token (they start with sk-ant-)." ;;
+esac
+case "${token#sk-ant-}" in
+    *[!A-Za-z0-9_-]*) bad "That includes characters a token never has; copy only the token itself." ;;
+esac
+[ "${#token}" -ge 40 ] || bad "That is too short to be a whole token."
+case "$token" in
+    sk-ant-oat*) name=CLAUDE_CODE_OAUTH_TOKEN ;;
+    *) name=ANTHROPIC_API_KEY ;;
+esac
+echo "Got a token of ${#token} characters ($(printf '%s' "$token" | cut -d- -f1-3)-...)."
+
+umask 077
+if [ -e "$FILE" ]; then
+    backup=$(mktemp /etc/zoo/.narrator.env.prev.XXXXXX)
+    cp -p "$FILE" "$backup"
+fi
+tmp=$(mktemp /etc/zoo/.narrator.env.XXXXXX)
+printf '# Written by zoo-set-token on %s. See /opt/zoo/README.md.\n%s=%s\n' "$(date -u +%F)" "$name" "$token" > "$tmp"
+mv -f "$tmp" "$FILE"; tmp=""; wrote=yes
+
+# The test runs inside the same sandbox as the nightly job.
+echo "Asking Claude one test question (a few tokens)..."
+since=$(date '+%Y-%m-%d %H:%M:%S')
+if systemctl start zoo@check-narrator.service 2>/dev/null; then ok=yes; else ok=no; fi
+journalctl -u zoo@check-narrator.service --since "$since" --no-pager -o cat | grep "narrator check" | tail -n 1
+if [ "$ok" = yes ]; then
+    keep=yes
+    echo "Working. The token is saved; field notes start with tonight's run (00:20 UTC)."
+else
+    systemctl reset-failed zoo@check-narrator.service 2>/dev/null
+    echo "The test failed (reason above), so the token was not kept; nothing changed." >&2
+    echo "If the reason looks temporary, run this again with the same token." >&2
+    exit 1
+fi

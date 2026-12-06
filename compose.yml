@@ -1,0 +1,61 @@
+# Zoo honeypot: Cowrie pretending to be an SSH server (port 2222) and a telnet server (port 23).
+# Nothing here is a real login: Cowrie emulates a shell and only writes logs.
+#
+# Safety properties:
+# - it runs as the locked zoo-pot account, whose uid:gid come from /opt/zoo/.env (see the
+#   README). Don't fall back to the image's default uid 999: on many servers that is a real
+#   account (Caddy's, for one).
+# - read-only filesystem, no capabilities, CPU / memory / process caps.
+# - everything it writes goes to /var/lib/zoo/pot, a 3 GB image, so it cannot fill the real disk.
+#   If that image is not mounted the container refuses to start (create_host_path: false).
+# - no outbound internet: masquerading is off here and zoo-egress-block.service drops new
+#   connections leaving br-zoo. Bots can ask the fake shell to download things; nothing is fetched.
+# - Docker publishes ports itself, bypassing ufw. Removing the ufw rules does NOT close these
+#   ports; `docker compose -f /opt/zoo/compose.yml down` does.
+name: zoo
+
+services:
+  cowrie:
+    # v3.1.10, pinned by digest. To upgrade: pull the new tag, read its release notes, replace the digest.
+    image: cowrie/cowrie@sha256:bb427704a27b1c18f5988292db9473944aa5d4055b749125702d569f352ea299
+    container_name: zoo-cowrie
+    user: "${ZOO_POT_UID:?see README}:${ZOO_POT_GID:?see README}"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 512m
+    cpus: 1.0
+    tmpfs:
+      - /tmp:size=32m,mode=1777,noexec,nosuid
+    volumes:
+      - type: bind
+        source: /var/lib/zoo/pot/var
+        target: /cowrie/cowrie-git/var
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /opt/zoo/cowrie
+        target: /cowrie/cowrie-git/etc
+        read_only: true
+    ports:
+      - "0.0.0.0:23:2223/tcp"
+      - "0.0.0.0:2222:2222/tcp"
+    networks: [pot]
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
+networks:
+  pot:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br-zoo
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+    ipam:
+      config:
+        - subnet: 172.31.99.0/24

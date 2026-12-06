@@ -1,0 +1,14 @@
+# Everything the zoo honeypot writes (logs, uploaded files) lands on this 3 GB image,
+# so a flood of connections can never fill the server's real disk.
+[Unit]
+Description=Size-capped disk for the zoo honeypot
+Before=docker.service
+
+[Mount]
+What=/var/lib/zoo/pot.img
+Where=/var/lib/zoo/pot
+Type=ext4
+Options=loop,nodev,nosuid,noexec
+
+[Install]
+WantedBy=multi-user.target

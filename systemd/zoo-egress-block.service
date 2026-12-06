@@ -1,0 +1,19 @@
+# The zoo honeypot must never open connections of its own (bots ask its fake shell to fetch
+# malware). This drops every new connection that leaves its bridge; replies to inbound
+# connections still pass.
+[Unit]
+Description=Block outbound connections from the zoo honeypot network
+After=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'iptables -C DOCKER-USER -i br-zoo -m conntrack --ctstate NEW -j DROP 2>/dev/null || iptables -I DOCKER-USER -i br-zoo -m conntrack --ctstate NEW -j DROP'
+# Same for connections to this host itself (its sshd and Caddy), which do not pass DOCKER-USER.
+ExecStart=/bin/sh -c 'iptables -C INPUT -i br-zoo -m conntrack --ctstate NEW -j DROP 2>/dev/null || iptables -I INPUT -i br-zoo -m conntrack --ctstate NEW -j DROP'
+ExecStop=/bin/sh -c 'iptables -D DOCKER-USER -i br-zoo -m conntrack --ctstate NEW -j DROP 2>/dev/null || true'
+ExecStop=/bin/sh -c 'iptables -D INPUT -i br-zoo -m conntrack --ctstate NEW -j DROP 2>/dev/null || true'
+
+[Install]
+WantedBy=multi-user.target docker.service

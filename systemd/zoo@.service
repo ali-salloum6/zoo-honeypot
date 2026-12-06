@@ -1,0 +1,62 @@
+# Runs one subcommand of /opt/zoo/bin/zoo (nightly, status, check-narrator, render) as the
+# unprivileged "zoo" account, inside a sandbox.
+#
+# The nightly run reads the honeypot's log, asks Claude for the day's field notes and
+# rebuilds the static page in /srv/zoo/site. That log is written by attackers, so the job
+# gets as little as possible: no root, no access to web roots, Caddy, Docker or SSH settings,
+# no way to reach services on this machine, and write access to three folders only.
+# Output goes to the journal: journalctl -u 'zoo@*' -n 50
+[Unit]
+Description=Zoo honeypot field notes (%i)
+Documentation=file:///opt/zoo/README.md
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/var/lib/zoo/pot
+
+[Service]
+Type=oneshot
+User=zoo
+Group=zoo
+ExecStart=/opt/zoo/bin/zoo %i
+WorkingDirectory=/var/lib/zoo/home
+Environment=HOME=/var/lib/zoo/home
+UMask=0022
+# The narrator's sign-in token is readable by root only; systemd hands each run a private copy.
+LoadCredential=narrator.env:/etc/zoo/narrator.env
+TimeoutStartSec=30min
+Nice=10
+MemoryMax=2G
+TasksMax=512
+
+# Files: the whole system is read-only except the job's own three folders, and the
+# places that matter on the server are not visible at all.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/zoo/data /var/lib/zoo/home /srv/zoo/site
+# Add the folders of anything else you run here ("-" means: fine if it doesn't exist).
+InaccessiblePaths=-/var/www -/etc/caddy -/var/lib/caddy -/var/lib/docker -/var/lib/zoo/pot.img -/etc/ssh
+
+# Privileges: none, and no way to gain any.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+
+# Network: the internet (the Claude API, and once a month the country table), but nothing
+# on this machine or on private ranges. That keeps it away from anything listening on
+# 127.0.0.1 (web apps, Caddy's admin port :2019) and from the Docker networks. The two
+# allowed addresses are systemd-resolved's local DNS stub.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+IPAddressDeny=localhost link-local multicast 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7
+IPAddressAllow=127.0.0.53 127.0.0.54

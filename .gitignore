@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+# Local settings and the narrator's copy of the Claude Code CLI never belong in the repo.
+.env
+bin/claude
