@@ -5,7 +5,7 @@ server. Nothing legitimate uses them, so everything that connects is a scanner o
 Every night the day's log is counted, Claude writes field notes about the visitors as if
 they were wildlife, and a static page is rebuilt.
 
-**Live:** https://zoo.alisalloum.tech
+It ran from 5 to 8 December 2026, and the field notes are still at https://zoo.alisalloum.tech.
 
 > Most of that afternoon crowd was one creature. A single address paid 557 visits on its
 > own. Each time it was waved in, it asked which shell it had reached, glanced at a
